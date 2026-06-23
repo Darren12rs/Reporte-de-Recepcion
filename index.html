@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Panel de Control: Cosecha y Logística</title>
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+        <link rel="stylesheet" href="style.css" />
+    </head>
+    <body class="bg-light">
+        <div class="container my-4">
+            <h1 class="text-center mb-4 fw-bold text-dark">🌾 PANEL DE CONTROL: COSECHA Y LOGÍSTICA</h1>
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-light fw-semibold text-secondary">Ingreso de Datos desde Excel</div>
+                <div class="card-body">
+                    <label for="excelData" class="form-label small text-muted mb-2">
+                        Pega tus filas completas de Excel abajo (incluyendo la cabecera verde):
+                    </label>
+                    <textarea
+                        id="excelData"
+                        class="form-control mb-3"
+                        rows="5"
+                        placeholder="Ctrl + V aquí..."></textarea>
+
+                    <div class="d-flex gap-2">
+                        <button onclick="procesarTextoExcel()" class="btn btn-success px-4 fw-bold">
+                            🚀 GENERAR REPORTES
+                        </button>
+                        <button onclick="limpiarPanel()" class="btn btn-outline-danger">🗑️ LIMPIAR</button>
+                    </div>
+                </div>
+            </div>
+
+            <div id="dashboardResult" class="d-none">
+                <div class="row g-3 mb-4">
+                    <div class="col-12 col-md-4">
+                        <div class="card h-100 border-start border-success border-4 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="text-uppercase small text-muted fw-bold">PESO NETO TOTAL</div>
+                                <div id="kpiPeso" class="fs-3 fw-bold text-success mt-1">0 Kg</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="card h-100 border-start border-primary border-4 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="text-uppercase small text-muted fw-bold">TOTAL CAJAS</div>
+                                <div id="kpiCajas" class="fs-3 fw-bold text-primary mt-1">0 Caja(s)</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="card h-100 border-start border-warning border-4 shadow-sm">
+                            <div class="card-body text-center">
+                                <div class="text-uppercase small text-muted fw-bold">PROMEDIO VIAJE</div>
+                                <div id="kpiTiempo" class="fs-3 fw-bold text-warning mt-1">0 min</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-4">
+                    <div class="col-12 col-md-6">
+                        <div class="card h-100 shadow-sm">
+                            <div class="card-header bg-light fw-semibold text-secondary">🍇 Kilos por Variedad</div>
+                            <div class="card-body" id="chartVariedades"></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-6">
+                        <div class="card h-100 shadow-sm">
+                            <div
+                                class="card-header bg-light d-flex justify-content-between align-items-center fw-semibold text-secondary">
+                                <span>⏱️ Minutos por Fundo (Peor a Mejor)</span>
+                                <button
+                                    onclick="exportarGraficoViajes()"
+                                    class="btn btn-outline-primary btn-sm fw-bold">
+                                    📸 Capturar
+                                </button>
+                            </div>
+                            <div class="card-body scroll-chart" id="chartViajes"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card shadow-sm mb-4">
+                    <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                        <span class="fw-semibold text-secondary">📋 Reporte de Producción en Texto</span>
+                        <button onclick="copiarReporte()" class="btn btn-primary btn-sm fw-bold px-3">
+                            📋 Copiar para WhatsApp
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <div id="textoReporteWhatsApp" class="whatsapp-box">Cargando reporte...</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+        <script src="script.js"></script>
+    </body>
+</html>
