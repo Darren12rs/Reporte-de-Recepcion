@@ -33,60 +33,111 @@
             </div>
 
             <div id="dashboardResult" class="d-none">
-                <div class="row g-3 mb-4">
-                    <div class="col-12 col-md-4">
-                        <div class="card h-100 border-start border-success border-4 shadow-sm">
-                            <div class="card-body text-center">
-                                <div class="text-uppercase small text-muted fw-bold">PESO NETO TOTAL</div>
-                                <div id="kpiPeso" class="fs-3 fw-bold text-success mt-1">0 Kg</div>
+                <div class="d-flex justify-content-end mb-3">
+                    <button onclick="exportarDashboardCompleto()" class="btn btn-primary fw-bold px-4 shadow-sm">
+                        📸 Capturar Reporte Gráfico Completo
+                    </button>
+                </div>
+
+                <div id="dashboardCompletoCaptura" class="padd-captura">
+                    <div class="reporte-header">
+                        <div class="header-left">
+                            <div class="header-icon">📊</div>
+                            <div>
+                                <h1>REPORTE LOGÍSTICO DE RECEPCIÓN</h1>
+                                <p>REGISTRO Y MONITOREO TRAZABLE DE INGRESO DE MATERIA PRIMA CAMPAÑA ARÁNDANO 2026 - 2027 🫐</p>
+                            </div>
+                        </div>
+                        <div class="header-right">
+                            <span id="fechaCaptura" class="badge-fecha">--/--/----</span>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="card shadow-sm border-0 border-start border-primary border-4">
+                                <div class="card-body p-3">
+                                    <span class="text-muted small fw-bold text-uppercase d-block mb-1"
+                                        >Total Peso Neto</span
+                                    >
+                                    <h3 class="fw-bold text-dark mb-0" id="kpiPeso">0.00 Kg</h3>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card shadow-sm border-0 border-start border-success border-4">
+                                <div class="card-body p-3">
+                                    <span class="text-muted small fw-bold text-uppercase d-block mb-1"
+                                        >Total Cajas</span
+                                    >
+                                    <h3 class="fw-bold text-dark mb-0" id="kpiCajas">0 Caja(s)</h3>
+                                    <small class="text-muted fw-bold" id="kpiCajasKilos">⚖️ 0.00 Kg</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card shadow-sm border-0 border-start border-info border-4">
+                                <div class="card-body p-3">
+                                    <span class="text-muted small fw-bold text-uppercase d-block mb-1"
+                                        >Total Jabas</span
+                                    >
+                                    <h3 class="fw-bold text-dark mb-0" id="kpiJabas">0 Jaba(s)</h3>
+                                    <small class="text-muted fw-bold" id="kpiJabasKilos">⚖️ 0.00 Kg</small>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="card shadow-sm border-0 border-start border-warning border-4">
+                                <div class="card-body p-3">
+                                    <span class="text-muted small fw-bold text-uppercase d-block mb-1"
+                                        >Tiempo Promedio de Viaje</span
+                                    >
+                                    <h3 class="fw-bold text-dark mb-0" id="kpiTiempo">0 min</h3>
+                                    <small class="text-muted fw-bold" id="kpiTiempoViajes">🚚 0 Viaje(s)</small>
+                                </div>
                             </div>
                         </div>
                     </div>
-                    <div class="col-12 col-md-4">
-                        <div class="card h-100 border-start border-primary border-4 shadow-sm">
-                            <div class="card-body text-center">
-                                <div class="text-uppercase small text-muted fw-bold">TOTAL CAJAS</div>
-                                <div id="kpiCajas" class="fs-3 fw-bold text-primary mt-1">0 Caja(s)</div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="card shadow-sm h-100">
+                                <div class="card-header bg-white fw-bold text-secondary">🫐 Kilos por Variedad</div>
+                                <div class="card-body" id="chartVariedades"></div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="card shadow-sm h-100">
+                                <div class="card-header bg-white fw-bold text-secondary">
+                                    📦 Recepción por Formato
+                                </div>
+                                <div class="card-body" id="chartProcesos"></div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-3">
+                            <div class="card shadow-sm h-100">
+                                <div class="card-header bg-white fw-bold text-secondary">📊 Resumen por Unidad</div>
+                                <div class="card-body" id="chartRendimientoVehiculos"></div>
                             </div>
                         </div>
                     </div>
-                    <div class="col-12 col-md-4">
-                        <div class="card h-100 border-start border-warning border-4 shadow-sm">
-                            <div class="card-body text-center">
-                                <div class="text-uppercase small text-muted fw-bold">PROMEDIO VIAJE</div>
-                                <div id="kpiTiempo" class="fs-3 fw-bold text-warning mt-1">0 min</div>
-                            </div>
+
+                    <div class="card shadow-sm mb-2">
+                        <div class="card-header bg-white fw-bold text-secondary">
+                            ⏱️ Tiempos de viaje
                         </div>
+                        <div
+                            class="card-body d-flex flex-wrap align-items-start justify-content-start"
+                            id="chartViajes"></div>
                     </div>
                 </div>
 
-                <div class="row g-3 mb-4">
-                    <div class="col-12 col-md-6">
-                        <div class="card h-100 shadow-sm">
-                            <div class="card-header bg-light fw-semibold text-secondary">🍇 Kilos por Variedad</div>
-                            <div class="card-body" id="chartVariedades"></div>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-6">
-                        <div class="card h-100 shadow-sm">
-                            <div
-                                class="card-header bg-light d-flex justify-content-between align-items-center fw-semibold text-secondary">
-                                <span>⏱️ Minutos por Fundo (Peor a Mejor)</span>
-                                <button
-                                    onclick="exportarGraficoViajes()"
-                                    class="btn btn-outline-primary btn-sm fw-bold">
-                                    📸 Capturar
-                                </button>
-                            </div>
-                            <div class="card-body scroll-chart" id="chartViajes"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card shadow-sm mb-4">
+                <div class="card shadow-sm my-4">
                     <div class="card-header bg-light d-flex justify-content-between align-items-center">
-                        <span class="fw-semibold text-secondary">📋 Reporte de Producción en Texto</span>
-                        <button onclick="copiarReporte()" class="btn btn-primary btn-sm fw-bold px-3">
+                        <span class="fw-semibold text-secondary">📋 Reporte de Production en Texto</span>
+                        <button onclick="copiarReporte()" class="btn btn-success btn-sm fw-bold px-3">
                             📋 Copiar para WhatsApp
                         </button>
                     </div>
