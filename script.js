@@ -36,10 +36,70 @@ function copiarReporte() {
         });
 }
 
+// Lee un archivo .xlsx/.xls, lo convierte al mismo formato de texto (filas separadas por tabulaciones)
+// que ya se espera al pegar desde Excel, y reutiliza el flujo de procesarTextoExcel() sin duplicar lógica.
+function procesarArchivoExcel(archivo) {
+    if (!archivo) return;
+
+    let lector = new FileReader();
+    lector.onload = function (e) {
+        try {
+            let datos = new Uint8Array(e.target.result);
+            let libro = XLSX.read(datos, { type: "array", cellStyles: true });
+            let nombreHojaObjetivo = "0.Base";
+            let nombreHoja = libro.SheetNames.includes(nombreHojaObjetivo) ? nombreHojaObjetivo : libro.SheetNames[0];
+            let primeraHoja = libro.Sheets[nombreHoja];
+            let filas = XLSX.utils.sheet_to_json(primeraHoja, { header: 1, raw: false, defval: "" });
+
+            // Detecta el desplazamiento real de la hoja (por si los datos no empiezan en la fila 1)
+            // para poder mapear cada fila del array contra su número de fila real y revisar si está oculta.
+            let filaInicialHoja = 0;
+            if (primeraHoja["!ref"]) {
+                filaInicialHoja = XLSX.utils.decode_range(primeraHoja["!ref"]).s.r;
+            }
+            let metadatosFilas = primeraHoja["!rows"] || [];
+
+            // Excluye las filas que el filtro de Excel dejó "ocultas": el filtro no borra datos,
+            // solo los esconde visualmente, así que sin este chequeo se procesarían igual.
+            filas = filas.filter((fila, i) => {
+                let filaReal = metadatosFilas[filaInicialHoja + i];
+                return !(filaReal && filaReal.hidden);
+            });
+
+            // Busca la fila real de encabezado (la que contiene la columna "Fecha"), en vez de asumir
+            // que es la primera fila no vacía: algunas hojas tienen totales o resúmenes sueltos en la fila 1.
+            let indiceEncabezado = filas.findIndex((fila) => fila.some((celda) => String(celda).trim().toLowerCase() === "fecha"));
+            if (indiceEncabezado === -1) indiceEncabezado = 0;
+            filas = filas.slice(indiceEncabezado);
+
+            // Descarta filas residuales de plantilla/fórmulas (sin fecha real) que a veces quedan
+            // al final de la tabla, conservando siempre la fila de encabezado.
+            let columnaFecha = filas[0] ? filas[0].findIndex((celda) => String(celda).trim().toLowerCase() === "fecha") : -1;
+            if (columnaFecha !== -1) {
+                filas = filas.filter((fila, i) => i === 0 || String(fila[columnaFecha]).trim() !== "");
+            }
+
+            let textoTabulado = filas
+                .filter((fila) => fila.some((celda) => String(celda).trim() !== ""))
+                .map((fila) => fila.join("\t"))
+                .join("\n");
+
+            document.getElementById("excelData").value = textoTabulado;
+            procesarTextoExcel();
+        } catch (err) {
+            alert("No se pudo leer el archivo Excel. Verifica que sea un .xlsx o .xls válido.");
+            console.error(err);
+        }
+    };
+    lector.readAsArrayBuffer(archivo);
+}
+
 function limpiarPanel() {
     document.getElementById("excelData").value = "";
     document.getElementById("dashboardResult").classList.add("d-none");
     window.fechaUltimoProceso = "";
+    let inputArchivo = document.getElementById("inputExcelFile");
+    if (inputArchivo) inputArchivo.value = "";
 }
 
 function formatearTiempo(minutos) {
@@ -56,6 +116,19 @@ function calcularTamanoColumna(totalElementos) {
     if (totalElementos <= 0) return 1;
     let columnasIdeales = Math.max(1, Math.round(Math.sqrt(totalElementos)));
     return Math.ceil(totalElementos / columnasIdeales);
+}
+
+// Convierte una fecha en formato DD/MM/YYYY a un objeto Date real, para poder ordenarlas
+// cronológicamente (y no alfabéticamente, que daría resultados incorrectos).
+function parseFechaDDMMYYYY(texto) {
+    if (!texto) return null;
+    let partes = texto.trim().split("/");
+    if (partes.length !== 3) return null;
+    let dia = parseInt(partes[0], 10);
+    let mes = parseInt(partes[1], 10);
+    let anio = parseInt(partes[2], 10);
+    if (isNaN(dia) || isNaN(mes) || isNaN(anio)) return null;
+    return new Date(anio, mes - 1, dia);
 }
 
 function procesarTextoExcel() {
@@ -105,7 +178,7 @@ function procesarTextoExcel() {
     let mapV = {}, listV = [], arbol = {};
     let mapFundo = {};
     let reportePlacas = {};
-    let fechaReporte = "";
+    let fechasDetectadas = new Set();
     let acumuladorTiemposFundo = {}; 
 
     let viajesProcesados = new Set();
@@ -114,9 +187,10 @@ function procesarTextoExcel() {
         let c = lineasCrudas[i].split("\t");
         if (c.length < 15) continue;
 
-        if (!fechaReporte && c[idxFec]) {
-            fechaReporte = c[idxFec].trim();
+        if (c[idxFec] && c[idxFec].trim() !== "") {
+            fechasDetectadas.add(c[idxFec].trim());
         }
+        let fechaFila = c[idxFec] ? c[idxFec].trim() : "SIN-FECHA";
 
         let fundo = c[idxFun] ? c[idxFun].trim().toUpperCase() : "GENERAL";
         let variedad = c[idxVar] ? c[idxVar].trim().toUpperCase() : "SEKOYA POP";
@@ -167,12 +241,14 @@ function procesarTextoExcel() {
         arbol[proceso][variedad][fundo][calibre].kg += pesoNeto;
 
         if (minutosViaje > 0) {
-            if (!viajesProcesados.has(nViaje)) {
-                viajesProcesados.add(nViaje);
+            let claveViajeUnica = fechaFila + "|" + nViaje;
+            if (!viajesProcesados.has(claveViajeUnica)) {
+                viajesProcesados.add(claveViajeUnica);
                 
                 contV++;
                 listV.push({ 
                     n: nViaje, 
+                    fecha: fechaFila,
                     t: minutosViaje, 
                     f: fundo, 
                     v: variedad, 
@@ -202,8 +278,20 @@ function procesarTextoExcel() {
         }
     }
 
-    if (!fechaReporte) {
+    let fechasOrdenadas = Array.from(fechasDetectadas).sort((a, b) => {
+        let da = parseFechaDDMMYYYY(a);
+        let db = parseFechaDDMMYYYY(b);
+        if (!da || !db) return 0;
+        return da - db;
+    });
+
+    let fechaReporte;
+    if (fechasOrdenadas.length === 0) {
         fechaReporte = new Date().toLocaleDateString("es-PE");
+    } else if (fechasOrdenadas.length === 1) {
+        fechaReporte = fechasOrdenadas[0];
+    } else {
+        fechaReporte = `${fechasOrdenadas[0]} al ${fechasOrdenadas[fechasOrdenadas.length - 1]} (${fechasOrdenadas.length} días)`;
     }
 
     let sumMin = listV.reduce((acc, curr) => acc + curr.t, 0);
@@ -474,6 +562,9 @@ function procesarTextoExcel() {
             </div>
             <div class="d-flex flex-wrap gap-3 justify-content-start w-100 mb-4 segment-retrasos">`;
             
+        let fechasUnicasRetraso = new Set(viajesRetraso.map((v) => v.fecha));
+        let mostrarFechaRetraso = fechasUnicasRetraso.size > 1;
+
         let tamColumnaRetraso = calcularTamanoColumna(viajesRetraso.length);
         for (let i = 0; i < viajesRetraso.length; i += tamColumnaRetraso) {
             let bloque = viajesRetraso.slice(i, i + tamColumnaRetraso);
@@ -484,13 +575,14 @@ function procesarTextoExcel() {
                 let tiempoVisible = formatearTiempo(v.t);
                 let porcentajeAncho = (v.t / maxT) * 100;
                 let colorVariedad = asignarColor(v.v, mapaColoresUnico);
+                let badgeFecha = mostrarFechaRetraso ? `<span class="badge bg-danger-subtle text-danger border border-danger px-1 me-1" style="font-size:0.68rem;">${v.fecha}</span>` : "";
 
                 hViaj += `
                     <div class="alerta-critica-bg p-2 mb-2 border border-danger rounded shadow-sm" style="font-size: 0.82rem;">
                         <div class="row align-items-center gx-1">
                             <div class="col-8">
                                 <div class="d-flex justify-content-between small fw-bold mb-1 text-dark">
-                                    <span class="text-truncate me-1" style="max-width: 72%;"><span style="display:inline-block; width:8px; height:8px; border-radius:50%; background-color:${colorVariedad}; margin-right:3px;"></span>[${v.f}] V. ${v.n} - ${v.v} 🚨</span>
+                                    <span class="text-truncate me-1" style="max-width: 72%;">${badgeFecha}<span style="display:inline-block; width:8px; height:8px; border-radius:50%; background-color:${colorVariedad}; margin-right:3px;"></span>[${v.f}] V. ${v.n} 🚨</span>
                                     <span class="text-nowrap text-danger">${tiempoVisible}</span>
                                 </div>
                                 <div class="progress" style="height: 14px;">
@@ -511,47 +603,89 @@ function procesarTextoExcel() {
     }
 
     if (viajesATiempo.length > 0) {
+        let fechasUnicasATiempo = new Set(viajesATiempo.map((v) => v.fecha));
+
         hViaj += `
             <div class="w-100 mb-2 segment-en-tiempo">
-                <h6 class="text-success fw-bold m-0 ps-1" style="font-size: 0.9rem;">✅ VIAJES EN PACING OPTIMIZADO (${viajesATiempo.length})</h6>
+                <h6 class="text-success fw-bold m-0 ps-1" style="font-size: 0.9rem;">✅ VIAJES A TIEMPO (${viajesATiempo.length})</h6>
                 <hr class="border-success my-1 opacity-50">
-            </div>
-            <div class="d-flex flex-wrap gap-3 justify-content-start w-100 segment-en-tiempo">`;
-            
-        let tamColumnaATiempo = calcularTamanoColumna(viajesATiempo.length);
-        for (let i = 0; i < viajesATiempo.length; i += tamColumnaATiempo) {
-            let bloque = viajesATiempo.slice(i, i + tamColumnaATiempo);
-            hViaj += `<div style="flex: 1 1 380px; min-width: 320px; max-width: 460px; margin-bottom: 15px;">`;
-            
-            for (let j = 0; j < bloque.length; j++) {
-                let v = bloque[j];
-                let colorHex = asignarColor(v.v, mapaColoresUnico);
-                let tiempoVisible = formatearTiempo(v.t);
-                let porcentajeAncho = (v.t / maxT) * 100;
+            </div>`;
+
+        if (fechasUnicasATiempo.size > 1) {
+            // --- MODO BALANCE MULTI-FECHA: Resumen compacto por día en vez de 1 tarjeta por viaje ---
+            let mapResumenDia = {};
+            viajesATiempo.forEach((v) => {
+                if (!mapResumenDia[v.fecha]) mapResumenDia[v.fecha] = { cantidad: 0, sumaMin: 0 };
+                mapResumenDia[v.fecha].cantidad++;
+                mapResumenDia[v.fecha].sumaMin += v.t;
+            });
+
+            let diasOrdenados = Object.keys(mapResumenDia).sort((a, b) => {
+                let da = parseFechaDDMMYYYY(a), db = parseFechaDDMMYYYY(b);
+                return (da && db) ? da - db : 0;
+            });
+            let maxCantidadDia = Math.max(...diasOrdenados.map((f) => mapResumenDia[f].cantidad), 1);
+
+            hViaj += `<div class="d-flex flex-wrap gap-3 justify-content-start w-100 segment-en-tiempo">`;
+            diasOrdenados.forEach((fecha) => {
+                let datosDia = mapResumenDia[fecha];
+                let promedioDia = datosDia.sumaMin / datosDia.cantidad;
+                let anchoBarraDia = (datosDia.cantidad / maxCantidadDia) * 100;
 
                 hViaj += `
-                    <div class="mb-2 p-1 border rounded" style="font-size: 0.82rem;">
-                        <div class="row align-items-center gx-1">
-                            <div class="col-8">
-                                <div class="d-flex justify-content-between small fw-bold mb-1 text-dark">
-                                    <span class="text-truncate me-1" style="max-width: 72%;">[${v.f}] V. ${v.n} - ${v.v}</span>
-                                    <span class="text-nowrap text-muted">${tiempoVisible}</span>
-                                </div>
-                                <div class="progress" style="height: 14px;">
-                                    <div class="progress-bar" role="progressbar" style="width: ${porcentajeAncho}%; background-color: ${colorHex};"></div>
-                                </div>
-                            </div>
-                            <div class="col-4 text-end border-start border-2 border-dark-subtle ps-1" style="line-height: 1.1;">
-                                <span class="text-dark fw-bold" style="font-size:0.75rem;">Transcurso:</span><br>
-                                <span class="badge bg-light text-dark border px-1" style="font-size:0.72rem;">${v.hC}</span> a 
-                                <span class="badge bg-dark text-white px-1" style="font-size:0.72rem;">${v.hI}</span>
-                            </div>
+                    <div style="flex: 1 1 220px; min-width: 200px; max-width: 280px;" class="p-2 border rounded">
+                        <div class="d-flex justify-content-between fw-bold text-dark mb-1" style="font-size: 0.85rem;">
+                            <span>📅 ${fecha}</span>
+                        </div>
+                        <div class="progress mb-1" style="height: 14px;">
+                            <div class="progress-bar bg-success" role="progressbar" style="width: ${anchoBarraDia}%;"></div>
+                        </div>
+                        <div class="d-flex justify-content-between text-muted" style="font-size: 0.78rem;">
+                            <span>${datosDia.cantidad} Viaje(s)</span>
+                            <span>⏱️ ${formatearTiempo(promedioDia)} prom.</span>
                         </div>
                     </div>`;
+            });
+            hViaj += `</div>`;
+        } else {
+            // --- MODO DIARIO: Tarjeta detallada por cada viaje, como siempre ---
+            hViaj += `<div class="d-flex flex-wrap gap-3 justify-content-start w-100 segment-en-tiempo">`;
+
+            let tamColumnaATiempo = calcularTamanoColumna(viajesATiempo.length);
+            for (let i = 0; i < viajesATiempo.length; i += tamColumnaATiempo) {
+                let bloque = viajesATiempo.slice(i, i + tamColumnaATiempo);
+                hViaj += `<div style="flex: 1 1 380px; min-width: 320px; max-width: 460px; margin-bottom: 15px;">`;
+
+                for (let j = 0; j < bloque.length; j++) {
+                    let v = bloque[j];
+                    let colorHex = asignarColor(v.v, mapaColoresUnico);
+                    let tiempoVisible = formatearTiempo(v.t);
+                    let porcentajeAncho = (v.t / maxT) * 100;
+
+                    hViaj += `
+                        <div class="mb-2 p-1 border rounded" style="font-size: 0.82rem;">
+                            <div class="row align-items-center gx-1">
+                                <div class="col-8">
+                                    <div class="d-flex justify-content-between small fw-bold mb-1 text-dark">
+                                        <span class="text-truncate me-1" style="max-width: 72%;">[${v.f}] V. ${v.n}</span>
+                                        <span class="text-nowrap text-muted">${tiempoVisible}</span>
+                                    </div>
+                                    <div class="progress" style="height: 14px;">
+                                        <div class="progress-bar" role="progressbar" style="width: ${porcentajeAncho}%; background-color: ${colorHex};"></div>
+                                    </div>
+                                </div>
+                                <div class="col-4 text-end border-start border-2 border-dark-subtle ps-1" style="line-height: 1.1;">
+                                    <span class="text-dark fw-bold" style="font-size:0.75rem;">Transcurso:</span><br>
+                                    <span class="badge bg-light text-dark border px-1" style="font-size:0.72rem;">${v.hC}</span> a 
+                                    <span class="badge bg-dark text-white px-1" style="font-size:0.72rem;">${v.hI}</span>
+                                </div>
+                            </div>
+                        </div>`;
+                }
+                hViaj += `</div>`;
             }
             hViaj += `</div>`;
         }
-        hViaj += `</div>`;
     }
 
     let contenedorChart = document.getElementById("chartViajes");
@@ -561,7 +695,7 @@ function procesarTextoExcel() {
     }
 
     // 5. Construcción de Reporte de Texto para WhatsApp
-    let txtRep = `REPORTE DE PRODUCCIÓN - FECHA: ${fechaReporte}\n===============================================\n\n`;
+    let txtRep = `REPORTE DE RECEPCIÓN - FECHA: ${fechaReporte}\n===============================================\n\n`;
     for (let proc in arbol) {
         if (arbol.hasOwnProperty(proc)) {
             txtRep += `■ ${proc}\n`;
@@ -596,7 +730,7 @@ function procesarTextoExcel() {
     
     txtRep += `\n===============================================\nRESUMEN GENERAL:\n`;
     txtRep += `• TOTAL CAJAS EMPACADAS: ${tCaj.toLocaleString("en-US")} Caja(s)\n`;
-    txtRep += `• TOTAL JABAS DETECTADAS: ${tJab.toLocaleString("en-US")} Jaba(s)\n`; 
+    txtRep += `• TOTAL JABAS RECEPCIONADAS: ${tJab.toLocaleString("en-US")} Jaba(s)\n`; 
     txtRep += `• TOTAL PESO NETO:       ${tPeso.toLocaleString("en-US", { minimumFractionDigits: 2 })} Kg\n\n`;
     
     txtRep += `TIEMPO PROMEDIO DE VIAJE:\n`;
