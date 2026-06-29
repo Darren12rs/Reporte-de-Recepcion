@@ -49,7 +49,11 @@ function procesarArchivoExcel(archivo) {
             let nombreHojaObjetivo = "0.Base";
             let nombreHoja = libro.SheetNames.includes(nombreHojaObjetivo) ? nombreHojaObjetivo : libro.SheetNames[0];
             let primeraHoja = libro.Sheets[nombreHoja];
-            let filas = XLSX.utils.sheet_to_json(primeraHoja, { header: 1, raw: false, defval: "" });
+            // raw:true conserva la precisión numérica completa (en vez del texto ya redondeado que se
+            // ve en la celda). Las fechas quedan como número de serie de Excel; se convierten más abajo
+            // de forma manual (con XLSX.SSF), ya que la detección automática de "cellDates" no siempre
+            // reconoce el formato de fecha de la columna.
+            let filas = XLSX.utils.sheet_to_json(primeraHoja, { header: 1, raw: true, defval: "" });
 
             // Detecta el desplazamiento real de la hoja (por si los datos no empiezan en la fila 1)
             // para poder mapear cada fila del array contra su número de fila real y revisar si está oculta.
@@ -76,6 +80,19 @@ function procesarArchivoExcel(archivo) {
             // al final de la tabla, conservando siempre la fila de encabezado.
             let columnaFecha = filas[0] ? filas[0].findIndex((celda) => String(celda).trim().toLowerCase() === "fecha") : -1;
             if (columnaFecha !== -1) {
+                // Convierte el número de serie de Excel (ej. 46193) a texto DD/MM/YYYY, fila por fila,
+                // usando la utilidad de fechas de SheetJS en vez de depender de su detección automática.
+                for (let i = 1; i < filas.length; i++) {
+                    let valorFecha = filas[i][columnaFecha];
+                    if (typeof valorFecha === "number") {
+                        let info = XLSX.SSF.parse_date_code(valorFecha);
+                        if (info) {
+                            let dd = String(info.d).padStart(2, "0");
+                            let mm = String(info.m).padStart(2, "0");
+                            filas[i][columnaFecha] = `${dd}/${mm}/${info.y}`;
+                        }
+                    }
+                }
                 filas = filas.filter((fila, i) => i === 0 || String(fila[columnaFecha]).trim() !== "");
             }
 
@@ -175,7 +192,7 @@ function procesarTextoExcel() {
 
     let tPeso = 0, tCaj = 0, tJab = 0, contV = 0;
     let tPesoCajas = 0, tPesoJabas = 0; 
-    let mapV = {}, listV = [], arbol = {};
+    let mapV = {}, listV = [], arbol = {}, arbolTexto = {};
     let mapFundo = {};
     let reportePlacas = {};
     let fechasDetectadas = new Set();
@@ -233,12 +250,21 @@ function procesarTextoExcel() {
 
         if (!arbol[proceso]) arbol[proceso] = {};
         if (!arbol[proceso][variedad]) arbol[proceso][variedad] = {};
-        if (!arbol[proceso][variedad][fundo]) arbol[proceso][variedad][fundo] = {};
-        if (!arbol[proceso][variedad][fundo][calibre]) arbol[proceso][variedad][fundo][calibre] = { cj: 0, jb: 0, kg: 0 };
+        if (!arbol[proceso][variedad][calibre]) arbol[proceso][variedad][calibre] = { cj: 0, jb: 0, kg: 0 };
 
-        arbol[proceso][variedad][fundo][calibre].cj += cajas;
-        arbol[proceso][variedad][fundo][calibre].jb += jabas;
-        arbol[proceso][variedad][fundo][calibre].kg += pesoNeto;
+        arbol[proceso][variedad][calibre].cj += cajas;
+        arbol[proceso][variedad][calibre].jb += jabas;
+        arbol[proceso][variedad][calibre].kg += pesoNeto;
+
+        // Árbol secundario, exclusivo para el reporte de texto de WhatsApp, que sí conserva el Fundo.
+        if (!arbolTexto[proceso]) arbolTexto[proceso] = {};
+        if (!arbolTexto[proceso][variedad]) arbolTexto[proceso][variedad] = {};
+        if (!arbolTexto[proceso][variedad][fundo]) arbolTexto[proceso][variedad][fundo] = {};
+        if (!arbolTexto[proceso][variedad][fundo][calibre]) arbolTexto[proceso][variedad][fundo][calibre] = { cj: 0, jb: 0, kg: 0 };
+
+        arbolTexto[proceso][variedad][fundo][calibre].cj += cajas;
+        arbolTexto[proceso][variedad][fundo][calibre].jb += jabas;
+        arbolTexto[proceso][variedad][fundo][calibre].kg += pesoNeto;
 
         if (minutosViaje > 0) {
             let claveViajeUnica = fechaFila + "|" + nViaje;
@@ -299,19 +325,19 @@ function procesarTextoExcel() {
 
     // Pintar KPIs de forma segura
     if(document.getElementById("kpiPeso")) {
-        document.getElementById("kpiPeso").innerText = tPeso.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kg";
+        document.getElementById("kpiPeso").innerText = tPeso.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Kg";
     }
     if(document.getElementById("kpiCajas")) {
         document.getElementById("kpiCajas").innerText = tCaj.toLocaleString("en-US") + " Caja(s)";
     }
     if (document.getElementById("kpiCajasKilos")) {
-        document.getElementById("kpiCajasKilos").innerText = "⚖️ " + tPesoCajas.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kg";
+        document.getElementById("kpiCajasKilos").innerText = "⚖️ " + tPesoCajas.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Kg";
     }
     if(document.getElementById("kpiJabas")) {
         document.getElementById("kpiJabas").innerText = tJab.toLocaleString("en-US") + " Jaba(s)";
     }
     if (document.getElementById("kpiJabasKilos")) {
-        document.getElementById("kpiJabasKilos").innerText = "⚖️ " + tPesoJabas.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kg";
+        document.getElementById("kpiJabasKilos").innerText = "⚖️ " + tPesoJabas.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Kg";
     }
     if(document.getElementById("kpiTiempo")) {
         document.getElementById("kpiTiempo").innerText = formatearTiempo(tiempoPromedio);
@@ -334,7 +360,7 @@ function procesarTextoExcel() {
                     <div class="mb-3">
                         <div class="d-flex justify-content-between fw-bold mb-1 text-dark" style="font-size: 0.98rem;">
                             <span>${v}</span>
-                            <span>${mapV[v].toLocaleString("en-US", { minimumFractionDigits: 2 })} Kg</span>
+                            <span>${mapV[v].toLocaleString("en-US", { minimumFractionDigits: 3 })} Kg</span>
                         </div>
                         <div class="progress" style="height: 22px;">
                             <div class="progress-bar" role="progressbar" style="width: ${(mapV[v] / maxK) * 100}%; background-color: ${colorHex};"></div>
@@ -358,7 +384,7 @@ function procesarTextoExcel() {
                     <div class="mb-3">
                         <div class="d-flex justify-content-between fw-bold mb-1 text-dark" style="font-size: 0.98rem;">
                             <span>${f.fundo}</span>
-                            <span>${f.kg.toLocaleString("en-US", { minimumFractionDigits: 2 })} Kg</span>
+                            <span>${f.kg.toLocaleString("en-US", { minimumFractionDigits: 3 })} Kg</span>
                         </div>
                         <div class="progress" style="height: 18px;">
                             <div class="progress-bar" role="progressbar" style="width: ${(f.kg / maxFundoKg) * 100}%; background-color: ${colorFundo};"></div>
@@ -380,14 +406,10 @@ function procesarTextoExcel() {
             if (arbol.hasOwnProperty(proc)) {
                 for (let vD in arbol[proc]) {
                     if (arbol[proc].hasOwnProperty(vD)) {
-                        for (let fun in arbol[proc][vD]) {
-                            if (arbol[proc][vD].hasOwnProperty(fun)) {
-                                for (let cal in arbol[proc][vD][fun]) {
-                                    if (arbol[proc][vD][fun].hasOwnProperty(cal)) {
-                                        if (arbol[proc][vD][fun][cal].kg > maxSubKg) {
-                                            maxSubKg = arbol[proc][vD][fun][cal].kg;
-                                        }
-                                    }
+                        for (let cal in arbol[proc][vD]) {
+                            if (arbol[proc][vD].hasOwnProperty(cal)) {
+                                if (arbol[proc][vD][cal].kg > maxSubKg) {
+                                    maxSubKg = arbol[proc][vD][cal].kg;
                                 }
                             }
                         }
@@ -409,17 +431,13 @@ function procesarTextoExcel() {
                 // Primer recorrido rápido: Calcular la suma total del proceso
                 for (let vD in arbol[proc]) {
                     if (arbol[proc].hasOwnProperty(vD)) {
-                        for (let fun in arbol[proc][vD]) {
-                            if (arbol[proc][vD].hasOwnProperty(fun)) {
-                                for (let cal in arbol[proc][vD][fun]) {
-                                    if (arbol[proc][vD][fun].hasOwnProperty(cal)) {
-                                        let item = arbol[proc][vD][fun][cal];
-                                        subtotalCajas += item.cj;
-                                        subtotalJabas += item.jb;
-                                        subtotalKilos += item.kg;
-                                        tieneContenido = true;
-                                    }
-                                }
+                        for (let cal in arbol[proc][vD]) {
+                            if (arbol[proc][vD].hasOwnProperty(cal)) {
+                                let item = arbol[proc][vD][cal];
+                                subtotalCajas += item.cj;
+                                subtotalJabas += item.jb;
+                                subtotalKilos += item.kg;
+                                tieneContenido = true;
                             }
                         }
                     }
@@ -436,13 +454,13 @@ function procesarTextoExcel() {
                 }
 
                 // Formateamos los kilos globales del proceso para el extremo derecho
-                let kilosGlobalTexto = subtotalKilos.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " Kg";
+                let kilosGlobalTexto = subtotalKilos.toLocaleString("en-US", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " Kg";
 
                 // Construimos la cabecera principal con diseño flex entre el nombre+empaque y los kilos
                 let htmlProceso = `
                     <div class="mb-3 p-2 border rounded bg-light-subtle">
                         <div class="d-flex justify-content-between align-items-center fw-bold text-dark mb-2 pb-1 border-bottom" style="font-size: 1rem;">
-                            <span>📦 PROCESO: ${proc} <span class="text-muted fw-normal" style="font-size: 0.9rem;">${empaqueGlobalTexto}</span></span>
+                            <span>📦: ${proc} <span class="text-muted fw-normal" style="font-size: 0.9rem;">${empaqueGlobalTexto}</span></span>
                             <span class="text-secondary" style="font-size: 0.96rem;">${kilosGlobalTexto}</span>
                         </div>`;
                 
@@ -451,33 +469,29 @@ function procesarTextoExcel() {
                     if (arbol[proc].hasOwnProperty(vD)) {
                         let colorHex = asignarColor(vD, mapaColoresUnico);
 
-                        for (let fun in arbol[proc][vD]) {
-                            if (arbol[proc][vD].hasOwnProperty(fun)) {
-                                for (let cal in arbol[proc][vD][fun]) {
-                                    if (arbol[proc][vD][fun].hasOwnProperty(cal)) {
-                                        let item = arbol[proc][vD][fun][cal];
+                        for (let cal in arbol[proc][vD]) {
+                            if (arbol[proc][vD].hasOwnProperty(cal)) {
+                                let item = arbol[proc][vD][cal];
 
-                                        let empaqueTexto = "";
-                                        if (item.cj > 0 && item.jb > 0) {
-                                            empaqueTexto = `(${item.cj} Cj / ${item.jb} Jb)`;
-                                        } else if (item.cj > 0) {
-                                            empaqueTexto = `(${item.cj} Cajas)`;
-                                        } else if (item.jb > 0) {
-                                            empaqueTexto = `(${item.jb} Jabas)`;
-                                        }
-
-                                        htmlProceso += `
-                                            <div class="mb-2 ps-2">
-                                                <div class="d-flex justify-content-between fw-semibold mb-1 text-dark" style="font-size: 0.92rem;">
-                                                    <span>🫐 ${vD} <span class="badge bg-secondary-subtle text-dark border px-1" style="font-size: 0.8rem;">${cal}</span> <span class="text-muted fw-normal">${empaqueTexto}</span></span>
-                                                    <span class="fw-bold">${item.kg.toLocaleString("en-US", { minimumFractionDigits: 2 })} Kg</span>
-                                                </div>
-                                                <div class="progress" style="height: 16px;">
-                                                    <div class="progress-bar" role="progressbar" style="width: ${(item.kg / maxSubKg) * 100}%; background-color: ${colorHex};"></div>
-                                                </div>
-                                            </div>`;
-                                    }
+                                let empaqueTexto = "";
+                                if (item.cj > 0 && item.jb > 0) {
+                                    empaqueTexto = `(${item.cj} Cj / ${item.jb} Jb)`;
+                                } else if (item.cj > 0) {
+                                    empaqueTexto = `(${item.cj} Cajas)`;
+                                } else if (item.jb > 0) {
+                                    empaqueTexto = `(${item.jb} Jabas)`;
                                 }
+
+                                htmlProceso += `
+                                    <div class="mb-2 ps-2">
+                                        <div class="d-flex justify-content-between fw-semibold mb-1 text-dark" style="font-size: 0.92rem;">
+                                            <span>🫐 ${vD} <span class="badge bg-secondary-subtle text-dark border px-1" style="font-size: 0.8rem;">${cal}</span> <span class="text-muted fw-normal">${empaqueTexto}</span></span>
+                                            <span class="fw-bold">${item.kg.toLocaleString("en-US", { minimumFractionDigits: 3 })} Kg</span>
+                                        </div>
+                                        <div class="progress" style="height: 16px;">
+                                            <div class="progress-bar" role="progressbar" style="width: ${(item.kg / maxSubKg) * 100}%; background-color: ${colorHex};"></div>
+                                        </div>
+                                    </div>`;
                             }
                         }
                     }
@@ -696,18 +710,18 @@ function procesarTextoExcel() {
 
     // 5. Construcción de Reporte de Texto para WhatsApp
     let txtRep = `REPORTE DE RECEPCIÓN - FECHA: ${fechaReporte}\n===============================================\n\n`;
-    for (let proc in arbol) {
-        if (arbol.hasOwnProperty(proc)) {
+    for (let proc in arbolTexto) {
+        if (arbolTexto.hasOwnProperty(proc)) {
             txtRep += `■ ${proc}\n`;
-            for (let vD in arbol[proc]) {
-                if (arbol[proc].hasOwnProperty(vD)) {
+            for (let vD in arbolTexto[proc]) {
+                if (arbolTexto[proc].hasOwnProperty(vD)) {
                     txtRep += `    └── ${vD}\n`;
-                    for (let fun in arbol[proc][vD]) {
-                        if (arbol[proc][vD].hasOwnProperty(fun)) {
+                    for (let fun in arbolTexto[proc][vD]) {
+                        if (arbolTexto[proc][vD].hasOwnProperty(fun)) {
                             txtRep += `        └── ${fun}\n`;
-                            for (let cal in arbol[proc][vD][fun]) {
-                                if (arbol[proc][vD][fun].hasOwnProperty(cal)) {
-                                    let item = arbol[proc][vD][fun][cal];
+                            for (let cal in arbolTexto[proc][vD][fun]) {
+                                if (arbolTexto[proc][vD][fun].hasOwnProperty(cal)) {
+                                    let item = arbolTexto[proc][vD][fun][cal];
                                     
                                     let textoCantidades = "";
                                     if (item.cj > 0 && item.jb > 0) {
@@ -718,7 +732,7 @@ function procesarTextoExcel() {
                                         textoCantidades = `${item.cj} Caja(s)`;
                                     }
 
-                                    txtRep += `            ├── ${cal} -> ${textoCantidades} | ${item.kg.toLocaleString("en-US", { minimumFractionDigits: 2 })} Kg\n`;
+                                    txtRep += `            ├── ${cal} -> ${textoCantidades} | ${item.kg.toLocaleString("en-US", { minimumFractionDigits: 3 })} Kg\n`;
                                 }
                             }
                         }
@@ -731,7 +745,7 @@ function procesarTextoExcel() {
     txtRep += `\n===============================================\nRESUMEN GENERAL:\n`;
     txtRep += `• TOTAL CAJAS EMPACADAS: ${tCaj.toLocaleString("en-US")} Caja(s)\n`;
     txtRep += `• TOTAL JABAS RECEPCIONADAS: ${tJab.toLocaleString("en-US")} Jaba(s)\n`; 
-    txtRep += `• TOTAL PESO NETO:       ${tPeso.toLocaleString("en-US", { minimumFractionDigits: 2 })} Kg\n\n`;
+    txtRep += `• TOTAL PESO NETO:       ${tPeso.toLocaleString("en-US", { minimumFractionDigits: 3 })} Kg\n\n`;
     
     txtRep += `TIEMPO PROMEDIO DE VIAJE:\n`;
     txtRep += `• GENERAL: ${formatearTiempo(tiempoPromedio)} Promedio\n`;
